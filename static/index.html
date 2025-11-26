@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Social Media Content Analyzer</title>
+    <!-- Tailwind CSS for styling (Warning is ignored for fast development) -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Marked for Markdown rendering (STILL NEEDED for AI output) -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    
+    <style>
+        /* Ensures the layout is clean */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #f1f1f1; }
+        ::-webkit-scrollbar-thumb { background: #888; border-radius: 4px; }
+        ::-webkit-scrollbar-thumb:hover { background: #555; }
+    </style>
+</head>
+<body class="bg-slate-50 min-h-screen font-sans text-slate-800">
+
+    <div class="max-w-3xl mx-auto pt-10 px-4">
+        <header class="text-center mb-10">
+            <h1 class="text-3xl font-extrabold text-indigo-600 mb-2">Social Media Content Analyzer</h1>
+            <p class="text-gray-500">Upload a PDF or Image to get AI-powered engagement feedback.</p>
+        </header>
+
+        <!-- Upload Section -->
+        <div class="bg-white p-8 rounded-xl shadow-md border border-gray-100">
+            <div id="drop-zone" class="border-2 border-dashed border-gray-300 rounded-lg p-8 text-center hover:bg-gray-50 transition-colors cursor-pointer group">
+                <div class="flex flex-col items-center gap-4">
+                    <div class="p-4 bg-indigo-50 rounded-full group-hover:bg-indigo-100 transition-colors">
+                        <!-- Upload Icon -->
+                        <svg class="w-8 h-8 text-indigo-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M7 16a4 4 0 01-.88-7.903A5 5 0 1115.9 6L16 6a5 5 0 011 9.9M15 13l-3-3m0 0l-3 3m3-3v12"></path></svg>
+                    </div>
+                    <div>
+                        <p class="text-lg font-medium text-gray-700">Drop your file here</p>
+                        <p class="text-sm text-gray-500">or click to browse (PDF, PNG, JPG)</p>
+                    </div>
+                    <input id="file_input" type="file" accept=".pdf,image/*" class="hidden">
+                </div>
+            </div>
+        </div>
+
+        <!-- Status / Loading -->
+        <div id="loading" class="hidden mt-8 text-center">
+            <div class="inline-block animate-spin rounded-full h-8 w-8 border-b-2 border-indigo-600"></div>
+            <p id="loading-text" class="mt-2 text-indigo-600 font-medium">Uploading & Analyzing...</p>
+            <p class="text-xs text-gray-400 mt-1">Python backend is processing. This may take a few seconds for OCR/AI.</p>
+        </div>
+
+        <!-- Error Message -->
+        <div id="error" class="hidden mt-6 p-4 bg-red-50 text-red-700 rounded-lg border border-red-200 text-center text-sm font-medium"></div>
+
+        <!-- Results Section -->
+        <div id="results" class="hidden mt-8 bg-white p-8 rounded-xl shadow-lg border border-gray-100 mb-10">
+            <div class="flex items-center justify-between border-b pb-4 mb-6">
+                <h2 class="text-2xl font-bold text-indigo-900">Analysis Results</h2>
+                <span class="bg-indigo-100 text-indigo-800 text-xs font-semibold px-2.5 py-0.5 rounded">AI Generated</span>
+            </div>
+            
+            <!-- Original Text Snippet -->
+            <div class="mb-6">
+                <h3 class="text-xs font-bold text-gray-400 uppercase tracking-wider mb-2">Extracted Content Snippet</h3>
+                <div class="bg-slate-50 p-4 rounded-lg border border-slate-200">
+                    <p id="extracted-text" class="text-xs text-gray-500 font-mono overflow-hidden text-ellipsis whitespace-nowrap"></p>
+                </div>
+            </div>
+
+            <!-- Analysis Content -->
+            <div>
+                <div id="ai-content" class="prose prose-indigo max-w-none prose-headings:font-bold prose-h2:text-indigo-700 prose-strong:text-indigo-900">
+                    <!-- Markdown content from the backend will be injected here -->
+                </div>
+            </div>
+            
+            <!-- Reset Button -->
+            <div class="mt-8 pt-6 border-t border-gray-100 text-center">
+                <button onclick="location.reload()" class="text-sm text-gray-500 hover:text-indigo-600 font-medium transition-colors">
+                    Analyze Another File
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // --- Get DOM Elements ---
+        const dropZone = document.getElementById('drop-zone');
+        const fileInput = document.getElementById('file_input');
+        const loading = document.getElementById('loading');
+        const results = document.getElementById('results');
+        const errorDiv = document.getElementById('error');
+        const extractedTextEl = document.getElementById('extracted-text');
+        const aiContent = document.getElementById('ai-content');
+
+        // --- Event Listeners for Drag & Drop ---
+        dropZone.addEventListener('click', () => fileInput.click());
+        
+        dropZone.addEventListener('dragover', (e) => {
+            e.preventDefault();
+            dropZone.classList.add('bg-indigo-50', 'border-indigo-300');
+        });
+
+        dropZone.addEventListener('dragleave', () => {
+            dropZone.classList.remove('bg-indigo-50', 'border-indigo-300');
+        });
+
+        dropZone.addEventListener('drop', (e) => {
+            e.preventDefault();
+            dropZone.classList.remove('bg-indigo-50', 'border-indigo-300');
+            if (e.dataTransfer.files.length) {
+                handleFile(e.dataTransfer.files[0]);
+            }
+        });
+
+        fileInput.addEventListener('change', (e) => {
+            if (e.target.files.length) {
+                handleFile(e.target.files[0]);
+            }
+        });
+
+        // --- Main Logic: Communicate with FastAPI Backend ---
+        async function handleFile(file) {
+            // Reset UI
+            loading.classList.remove('hidden');
+            results.classList.add('hidden');
+            errorDiv.classList.add('hidden');
+
+            const formData = new FormData();
+            formData.append('file', file);
+
+            try {
+                // Send file to Python backend
+                const response = await fetch('/analyze', {
+                    method: 'POST',
+                    body: formData
+                });
+
+                const data = await response.json();
+
+                if (!response.ok) {
+                    // Handle JSON error response from FastAPI HTTPException
+                    throw new Error(data.detail || 'Failed to analyze document');
+                }
+
+                // Render Results
+                extractedTextEl.textContent = data.original_text_snippet || "No text snippet available.";
+                
+                // Parse the Markdown response from Gemini
+                aiContent.innerHTML = marked.parse(data.analysis);
+                
+                // Show results
+                loading.classList.add('hidden');
+                results.classList.remove('hidden');
+
+            } catch (err) {
+                console.error("Fetch Error:", err);
+                loading.classList.add('hidden');
+                errorDiv.textContent = `Analysis Error: ${err.message}`;
+                errorDiv.classList.remove('hidden');
+            }
+        }
+    </script>
+</body>
+</html>
